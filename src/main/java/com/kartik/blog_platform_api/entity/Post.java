@@ -3,6 +3,7 @@ package com.kartik.blog_platform_api.entity;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
+import org.hibernate.annotations.BatchSize;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -21,15 +22,16 @@ public class Post {
     @NotBlank(message = "Content cannot be blank")
     private String content;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "author_id")
     private User author;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     private Category category;
 
-    @ManyToMany
+    @ManyToMany(fetch = FetchType.LAZY)
+    @BatchSize(size = 25)
     @JoinTable(
             name = "post_tags",
             joinColumns = @JoinColumn(name = "post_id"),
@@ -102,6 +104,10 @@ public class Post {
 
     public PostStatus getStatus() {
         return status;
+    }
+
+    public void setStatus(PostStatus status) {
+        this.status = status;
     }
 
     public LocalDateTime getCreatedAt() {

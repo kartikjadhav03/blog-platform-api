@@ -4,6 +4,7 @@ package com.kartik.blog_platform_api.service;
 import com.kartik.blog_platform_api.dto.PostRequestDto;
 import com.kartik.blog_platform_api.dto.PostResponseDto;
 import com.kartik.blog_platform_api.entity.Post;
+import com.kartik.blog_platform_api.entity.PostStatus;
 import com.kartik.blog_platform_api.entity.Role;
 import com.kartik.blog_platform_api.entity.Tag;
 import com.kartik.blog_platform_api.entity.User;
@@ -19,6 +20,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashSet;
@@ -44,7 +46,6 @@ public class PostService {
         this.tagRepository = tagRepository;
     }
 
-
     private User getLoggedInUser() {
 
         String email = SecurityContextHolder
@@ -59,16 +60,13 @@ public class PostService {
                 ));
     }
 
-
     private void checkPostOwnership(Post post) {
 
         User loggedInUser = getLoggedInUser();
 
-
         if (loggedInUser.getRole() == Role.ADMIN) {
             return;
         }
-
 
         if (post.getAuthor() == null) {
             throw new ResponseStatusException(
@@ -76,7 +74,6 @@ public class PostService {
                     "This post has no author assigned"
             );
         }
-
 
         if (!post.getAuthor().getId().equals(loggedInUser.getId())) {
             throw new ResponseStatusException(
@@ -86,9 +83,8 @@ public class PostService {
         }
     }
 
-
+    @Transactional
     public PostResponseDto createPost(PostRequestDto requestDto) {
-
 
         User author = getLoggedInUser();
 
@@ -127,7 +123,7 @@ public class PostService {
         return mapToPostResponse(savedPost);
     }
 
-
+    @Transactional(readOnly = true)
     public Page<PostResponseDto> getAllPosts(
             Pageable pageable,
             String sort
@@ -143,11 +139,11 @@ public class PostService {
                 Sort.by(direction, "createdAt")
         );
 
-        return postRepository.findAll(sortedPageable)
+        return postRepository.findByStatus(PostStatus.PUBLISHED, sortedPageable)
                 .map(this::mapToPostResponse);
     }
 
-
+    @Transactional(readOnly = true)
     public Page<PostResponseDto> searchAndFilterPosts(
             String title,
             Long categoryId,
@@ -186,24 +182,28 @@ public class PostService {
                         title,
                         categoryId,
                         tagId,
+                        PostStatus.PUBLISHED,
                         sortedPageable
                 )
                 .map(this::mapToPostResponse);
     }
 
-
+    @Transactional(readOnly = true)
     public List<PostResponseDto> searchPostsByTitle(String title) {
 
-        return postRepository.findByTitleContainingIgnoreCase(title)
+        return postRepository.findByTitleContainingIgnoreCaseAndStatus(
+                        title,
+                        PostStatus.PUBLISHED
+                )
                 .stream()
                 .map(this::mapToPostResponse)
                 .toList();
     }
 
-
+    @Transactional(readOnly = true)
     public PostResponseDto getPostById(Long id) {
 
-        Post post = postRepository.findById(id)
+        Post post = postRepository.findByIdAndStatus(id, PostStatus.PUBLISHED)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Post not found"
@@ -212,7 +212,7 @@ public class PostService {
         return mapToPostResponse(post);
     }
 
-
+    @Transactional
     public PostResponseDto updatePost(
             Long id,
             PostRequestDto requestDto
@@ -223,7 +223,6 @@ public class PostService {
                         HttpStatus.NOT_FOUND,
                         "Post not found"
                 ));
-
 
         checkPostOwnership(existingPost);
 
@@ -259,7 +258,37 @@ public class PostService {
         return mapToPostResponse(updatedPost);
     }
 
+    @Transactional
+    public PostResponseDto publishPost(Long id) {
 
+        Post post = postRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Post not found"
+                ));
+
+        checkPostOwnership(post);
+        post.setStatus(PostStatus.PUBLISHED);
+
+        return mapToPostResponse(postRepository.save(post));
+    }
+
+    @Transactional
+    public PostResponseDto unpublishPost(Long id) {
+
+        Post post = postRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Post not found"
+                ));
+
+        checkPostOwnership(post);
+        post.setStatus(PostStatus.DRAFT);
+
+        return mapToPostResponse(postRepository.save(post));
+    }
+
+    @Transactional
     public void deletePost(Long id) {
 
         Post existingPost = postRepository.findById(id)
@@ -268,12 +297,10 @@ public class PostService {
                         "Post not found"
                 ));
 
-        // Only the post owner can delete it
         checkPostOwnership(existingPost);
 
         postRepository.delete(existingPost);
     }
-
 
     private PostResponseDto mapToPostResponse(Post post) {
 

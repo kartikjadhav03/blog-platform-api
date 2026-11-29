@@ -4,6 +4,7 @@ package com.kartik.blog_platform_api.service;
 import com.kartik.blog_platform_api.dto.PostRequestDto;
 import com.kartik.blog_platform_api.dto.PostResponseDto;
 import com.kartik.blog_platform_api.entity.Post;
+import com.kartik.blog_platform_api.entity.PostStatus;
 import com.kartik.blog_platform_api.entity.Role;
 import com.kartik.blog_platform_api.entity.User;
 import com.kartik.blog_platform_api.repository.PostRepository;
@@ -82,7 +83,7 @@ class PostServiceTest {
         );
         post.setId(1L);
 
-        when(postRepository.findById(1L))
+        when(postRepository.findByIdAndStatus(1L, PostStatus.PUBLISHED))
                 .thenReturn(Optional.of(post));
 
         PostResponseDto response = postService.getPostById(1L);
@@ -96,7 +97,7 @@ class PostServiceTest {
     @Test
     void getPostById_shouldThrowNotFound_whenPostDoesNotExist() {
 
-        when(postRepository.findById(99L))
+        when(postRepository.findByIdAndStatus(99L, PostStatus.PUBLISHED))
                 .thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(
@@ -118,7 +119,7 @@ class PostServiceTest {
         );
         post.setId(1L);
 
-        when(postRepository.findByTitleContainingIgnoreCase("Pune"))
+        when(postRepository.findByTitleContainingIgnoreCaseAndStatus("Pune", PostStatus.PUBLISHED))
                 .thenReturn(List.of(post));
 
         List<PostResponseDto> response =
@@ -132,7 +133,7 @@ class PostServiceTest {
     @Test
     void searchPostsByTitle_shouldReturnEmptyList_whenNoPostMatches() {
 
-        when(postRepository.findByTitleContainingIgnoreCase("Unknown"))
+        when(postRepository.findByTitleContainingIgnoreCaseAndStatus("Unknown", PostStatus.PUBLISHED))
                 .thenReturn(List.of());
 
         List<PostResponseDto> response =
@@ -169,7 +170,7 @@ class PostServiceTest {
                 List.of(post1, post2)
         );
 
-        when(postRepository.findAll(sortedPageable))
+        when(postRepository.findByStatus(PostStatus.PUBLISHED, sortedPageable))
                 .thenReturn(postPage);
 
         Page<PostResponseDto> response =
@@ -218,6 +219,7 @@ class PostServiceTest {
                 "Pune",
                 1L,
                 2L,
+                PostStatus.PUBLISHED,
                 sortedPageable
         )).thenReturn(postPage);
 
@@ -258,7 +260,7 @@ class PostServiceTest {
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
 
         verify(postRepository, never())
-                .searchAndFilterPosts(any(), any(), any(), any());
+                .searchAndFilterPosts(any(), any(), any(), any(), any());
     }
 
 
@@ -285,7 +287,7 @@ class PostServiceTest {
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
 
         verify(postRepository, never())
-                .searchAndFilterPosts(any(), any(), any(), any());
+                .searchAndFilterPosts(any(), any(), any(), any(), any());
     }
 
 
@@ -394,7 +396,96 @@ class PostServiceTest {
         verify(postRepository, never()).save(any(Post.class));
     }
 
+    @Test
+    void publishPost_shouldPublishPost_whenOwnerPublishes() {
 
+        Post post = new Post("Java Guide", "Java content");
+        post.setId(1L);
+
+        User author = mock(User.class);
+        when(author.getId()).thenReturn(10L);
+        post.setAuthor(author);
+
+        User loggedInUser = mock(User.class);
+        when(loggedInUser.getId()).thenReturn(10L);
+        when(loggedInUser.getRole()).thenReturn(Role.USER);
+
+        setAuthenticatedUser("owner@example.com");
+
+        when(postRepository.findById(1L))
+                .thenReturn(Optional.of(post));
+
+        when(userRepository.findByEmail("owner@example.com"))
+                .thenReturn(Optional.of(loggedInUser));
+
+        when(postRepository.save(any(Post.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        PostResponseDto response = postService.publishPost(1L);
+
+        assertEquals(PostStatus.PUBLISHED, response.status());
+        verify(postRepository).save(post);
+    }
+
+
+    @Test
+    void unpublishPost_shouldUnpublishPost_whenAdminUnpublishes() {
+
+        Post post = new Post("Java Guide", "Java content");
+        post.setId(1L);
+        post.setStatus(PostStatus.PUBLISHED);
+
+        User admin = mock(User.class);
+        when(admin.getRole()).thenReturn(Role.ADMIN);
+
+        setAuthenticatedUser("admin@example.com");
+
+        when(postRepository.findById(1L))
+                .thenReturn(Optional.of(post));
+
+        when(userRepository.findByEmail("admin@example.com"))
+                .thenReturn(Optional.of(admin));
+
+        when(postRepository.save(any(Post.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        PostResponseDto response = postService.unpublishPost(1L);
+
+        assertEquals(PostStatus.DRAFT, response.status());
+        verify(postRepository).save(post);
+    }
+
+
+    @Test
+    void publishPost_shouldThrowForbidden_whenAnotherUserPublishesPost() {
+
+        Post post = new Post("Java Guide", "Java content");
+        post.setId(1L);
+
+        User author = mock(User.class);
+        when(author.getId()).thenReturn(10L);
+        post.setAuthor(author);
+
+        User loggedInUser = mock(User.class);
+        when(loggedInUser.getId()).thenReturn(20L);
+        when(loggedInUser.getRole()).thenReturn(Role.USER);
+
+        setAuthenticatedUser("other@example.com");
+
+        when(postRepository.findById(1L))
+                .thenReturn(Optional.of(post));
+
+        when(userRepository.findByEmail("other@example.com"))
+                .thenReturn(Optional.of(loggedInUser));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> postService.publishPost(1L)
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        verify(postRepository, never()).save(any(Post.class));
+    }
 
     @Test
     void deletePost_shouldDeletePost_whenAdminDeletes() {

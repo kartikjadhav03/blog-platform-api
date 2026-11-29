@@ -112,4 +112,16 @@ public class PostController {
         postService.deletePost(id);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/{id}/publish")
+    @SecurityRequirement(name = "bearerAuth")
+    public PostResponseDto publishPost(@PathVariable Long id) {
+        return postService.publishPost(id);
+    }
+
+    @PostMapping("/{id}/unpublish")
+    @SecurityRequirement(name = "bearerAuth")
+    public PostResponseDto unpublishPost(@PathVariable Long id) {
+        return postService.unpublishPost(id);
+    }
 }
